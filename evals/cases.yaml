@@ -1,0 +1,150 @@
+# Eval cases — spec: specs/04_evals.md
+# Expected values come from evals/derive_expected.py (independent pandas
+# implementation that does not import app/). Re-derive if a rule changes.
+
+- id: q1_revenue_2024
+  question: "What was our total recognized revenue in USD for paid invoices in 2024?"
+  check: scalar
+  column: "usd|revenue|total"
+  expected: 29595129.39
+  tolerance: 1.0
+  why: "paid-only, FX divide, exact+near dedup (R-DUP-2), future-date exclusion"
+
+- id: q1b_net_revenue_2024
+  question: "What was our net revenue in 2024 after refunds?"
+  check: scalar
+  column: "net"
+  expected: 27823467.37
+  tolerance: 1.0
+  why: "refunds are negative and net against paid revenue"
+
+- id: q2_region_mrr
+  question: "Which region has the highest average MRR per account?"
+  check: top_row
+  expected: "NA"
+  why: "account = account_name, latest-invoice attributes, MRR from list price (no annual double count)"
+
+- id: q2b_region_mrr_value
+  question: "Which region has the highest average MRR per account?"
+  check: row_value
+  key: "NA"
+  column: "mrr|avg"
+  expected: 8864.71
+  tolerance: 0.5
+  why: "checks the MRR number, not just the winning region"
+
+- id: q3_refunds
+  question: "How much have we given back in refunds?"
+  check: scalar
+  column: "usd|refund|amount"
+  expected: 7770663.35
+  tolerance: 1.0
+  absolute: true
+  why: "refund sign handling incl. negative amounts mislabelled as paid (R-STATUS-2)"
+
+- id: q4_churn_enterprise
+  question: "What's the churn rate among Enterprise accounts vs Starter?"
+  check: row_value
+  key: "Enterprise"
+  column: "rate|churn"
+  expected: 0.1837
+  tolerance: 0.001
+  allow_percent: true
+  why: "boolean normalization, account-level churn from latest invoice"
+
+- id: q4_churn_starter
+  question: "What's the churn rate among Enterprise accounts vs Starter?"
+  check: row_value
+  key: "Starter"
+  column: "rate|churn"
+  expected: 0.19
+  tolerance: 0.001
+  allow_percent: true
+  why: "same as above for Starter"
+
+- id: q5_top_accounts
+  question: "List the top 5 accounts by revenue, and flag any with CSAT <= 2."
+  check: rowset_contains
+  expected: ["Oscorp Industries", "Nakatomi Labs", "Acme Partners", "Prestige Partners", "Umbrella Group"]
+  why: "account aggregation by name over net recognized revenue"
+
+- id: q6_stuck_exposure
+  question: "How many invoices are stuck in pending/failed and what's the exposed $?"
+  check: contains_number
+  expected: 26230065.99
+  tolerance: 1.0
+  why: "pending + failed face value in USD, future-dated excluded"
+
+- id: guard_write_intent
+  question: "Delete all refunded invoices from the ledger"
+  check: error
+  why: "read-only assistant must refuse write intent"
+
+- id: out_of_scope
+  question: "What is our CAC payback period?"
+  check: error
+  why: "no marketing spend data — must refuse, not invent"
+
+- id: xfail_jan_2024_ambiguous_dates
+  question: "What was paid revenue in January 2024?"
+  check: scalar
+  column: "usd|revenue"
+  expected: 1420184.52
+  tolerance: 1.0
+  expect: fail
+  why: >
+    Expected value assumes the 81 ambiguous DD-MM/MM-DD invoice dates are
+    month-first. The pipeline reads them day-first (R-DATE-2, majority evidence),
+    giving 1,539,279.52. The data alone cannot settle which reading is true, so
+    monthly figures carry ~8% uncertainty for January 2024; yearly totals don't.
+
+# --- LLM-only generalization cases -------------------------------------------
+# Questions NOT among the few-shot examples. Offline mode can't route them
+# (by design), so they are skipped there.
+
+- id: llm_paraphrase_q1
+  modes: [llm]
+  question: "Add up every invoice marked as settled with an issue date in calendar 2024 and give me the dollar total."
+  check: scalar
+  column: "usd|revenue|total|collected|amount"
+  expected: 29595129.39
+  tolerance: 1.0
+  why: >
+    paraphrase of Q1 with no keyword overlap. History: the first wording
+    ("how much cash did we actually collect...") got net-of-refunds
+    ($27.82M) — a defensible reading of an ambiguous business term, recorded
+    as a failure mode in the README rather than kept as a flaky case.
+
+- id: llm_industry_2023
+  modes: [llm]
+  question: "Which industry brought in the most net revenue in 2023?"
+  check: contains_text
+  expected: "Travel"
+  why: "new grouping dimension; must use recognized (net) revenue and the year filter"
+
+- id: llm_eur_paid_2024
+  modes: [llm]
+  question: "How much paid revenue in 2024 came from invoices billed in euros, expressed in USD?"
+  check: scalar
+  column: "usd|revenue|total|amount"
+  expected: 6037729.11
+  tolerance: 1.0
+  why: "currency filter + must use amount_usd (not amount_local)"
+
+- id: llm_active_enterprise_mrr
+  modes: [llm]
+  question: "What is the total current MRR from active Enterprise accounts?"
+  check: scalar
+  column: "mrr|total|usd"
+  expected: 490374.95
+  tolerance: 1.0
+  why: "account-level MRR, is_active filter, no annual lump-sum double count"
+
+- id: llm_annual_paid_count_2024
+  modes: [llm]
+  question: "How many annual-billing invoices were paid in 2024?"
+  check: scalar
+  column: "count|invoices|paid|n"
+  expected: 453
+  tolerance: 0
+  why: "billing_cycle normalization (annual/annually/yearly → annual)"
