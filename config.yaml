@@ -1,0 +1,66 @@
+# Business parameters. Source: docs/BUSINESS_CONTEXT.md + specs/01_data_profile.md
+# Change here, not in code.
+
+paths:
+  raw_csv: data/raw/cloudnova_invoices.csv
+  duckdb: data/processed/cloudnova.duckdb
+  dq_report: data/processed/dq_report.json
+
+as_of_date: "2026-12-03"        # R-DATE-4: invoices after this are future-dated
+
+list_price_usd:                 # per seat per month
+  Starter: 49
+  Pro: 99
+  Enterprise: 299
+
+months_billed:                  # R-CYCLE-2: annual bills 10 months (2 free)
+  monthly: 1
+  annual: 10
+
+fx:
+  rates: {USD: 1.0, EUR: 1.08, GBP: 1.27}
+  # R-FX-1: the raw amounts were generated as local = usd * rate, so we divide.
+  # Set to "multiply" to reproduce the literal reading of BUSINESS_CONTEXT.md.
+  local_to_usd: divide
+
+account_key: account_name       # R-ACCT-1: account_name | account_id
+
+# R-STATUS-1
+status_map:
+  paid: [paid, complete, completed, success]
+  pending: [pending, in_review, awaiting]
+  failed: [failed, declined, error]
+  refunded: [refunded, refund, charged_back]
+  void: [void, cancelled, canceled]
+
+# R-DUP-2: which status wins when the same invoice_id has conflicting statuses.
+# Highest first. Conservative: a "didn't settle" record beats "paid".
+status_precedence: [refunded, void, failed, paid, pending]
+
+# R-PLAN-1
+plan_map:
+  Starter: [starter, start, tier 1]
+  Pro: [pro, professional, tier 2]
+  Enterprise: [enterprise, ent, tier 3]
+
+# R-CYCLE-1
+billing_cycle_map:
+  monthly: [monthly]
+  annual: [annual, annually, yearly]
+
+# R-PAY-1
+payment_method_map:
+  credit_card: [credit_card, credit card]
+  ach: [ach]
+  wire: [wire, wire transfer]
+  invoice: [invoice]
+
+# R-BOOL-1
+boolean_map:
+  "true": ["true", "yes", "1", "y"]
+  "false": ["false", "no", "0", "n"]
+
+agent:
+  max_rows: 200                 # guardrail row cap on generated SQL
+  sql_timeout_s: 10
+  llm_retries: 1                # re-ask the LLM once with the DB error
